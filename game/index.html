@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meridian Sky Courier — golden-hour island-hop flight game</title>
+<style>
+  :root {
+    --amber: #ffb347;
+    --ink: #1d2b33;
+    --panel: rgba(16, 26, 34, 0.72);
+    --panel-line: rgba(255, 179, 71, 0.45);
+    --good: #37e08a;
+    --bad: #ff5a4e;
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #f7b06a;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: #f5f2e8; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .hidden { display: none !important; }
+
+  /* ---- HUD ---- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  .panel { background: var(--panel); border: 1px solid var(--panel-line); border-radius: 10px;
+    padding: 8px 12px; backdrop-filter: blur(2px); }
+  #hud-top { position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 18px; align-items: baseline; white-space: nowrap; }
+  #hud-mission { color: var(--amber); font-weight: 700; letter-spacing: 0.04em; }
+  #hud-score { font-size: 22px; font-weight: 800; color: #fff; }
+  #hud-score::before { content: "SCORE "; font-size: 11px; color: var(--amber); }
+  #hud-rings::before { content: "RINGS "; font-size: 11px; color: var(--amber); }
+  #hud-time::before { content: "TIME "; font-size: 11px; color: var(--amber); }
+  #hud-left { position: absolute; left: 12px; top: 12px; display: grid; gap: 8px; width: 178px; }
+  .gauge { font-size: 12px; letter-spacing: 0.05em; color: #cfd8dc; }
+  .gauge b { display: block; font-size: 24px; color: #fff; letter-spacing: 0; }
+  .bar { height: 8px; background: rgba(255,255,255,0.16); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .bar i { display: block; height: 100%; background: var(--amber); border-radius: 4px; }
+  .bar i.low { background: var(--bad); }
+  #hud-right { position: absolute; right: 12px; top: 12px; display: grid; gap: 8px; }
+  .warn { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: #5a6b74;
+    border: 1px solid rgba(255,255,255,0.14); }
+  .warn.lit { color: #fff; background: rgba(255, 60, 40, 0.55); border-color: var(--bad); }
+  #warn-fuel.lit { background: rgba(255, 160, 20, 0.6); border-color: var(--amber); }
+  #hud-note { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);
+    color: #ffd9a0; font-weight: 700; letter-spacing: 0.06em; text-shadow: 0 1px 4px rgba(0,0,0,0.6); }
+  #hud-help { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+    font-size: 12px; color: rgba(255,255,255,0.85); text-shadow: 0 1px 3px rgba(0,0,0,0.7); white-space: nowrap; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* ---- Screens ---- */
+  .screen { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 30%, rgba(60, 30, 5, 0.25), rgba(10, 8, 4, 0.72)); }
+  .card { max-width: 560px; margin: 16px; padding: 28px 34px; text-align: center;
+    background: rgba(14, 22, 30, 0.86); border: 1px solid var(--panel-line); border-radius: 16px; }
+  .card h1 { margin: 0 0 4px; font-size: 40px; letter-spacing: 0.02em; color: var(--amber); }
+  .card h2 { margin: 0 0 8px; font-size: 28px; color: var(--amber); }
+  .card .sub { margin: 0 0 14px; color: #ffd9a0; font-style: italic; }
+  .card p { line-height: 1.5; color: #e8e2d4; }
+  .card .keys { font-size: 13px; color: #b9c4c9; text-align: left; line-height: 1.9; }
+  .card .keys b { color: #fff; }
+  .big { font-size: 22px; font-weight: 800; color: #fff; margin: 6px 0; }
+  button { pointer-events: auto; cursor: pointer; margin-top: 14px; padding: 12px 26px; font-size: 16px;
+    font-weight: 700; color: var(--ink); background: var(--amber); border: 0; border-radius: 10px; }
+  button:hover { filter: brightness(1.1); }
+  #screen-title .card { background: rgba(14, 22, 30, 0.78); }
+  /* Staged title shot: card docks to the left so the plane shows on the right. */
+  body.shot-start #screen-title { justify-content: flex-start; }
+  body.shot-start #screen-title .card { margin-left: 44px; max-width: 470px; text-align: left; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="game" aria-label="Meridian Sky Courier: fly the courier plane through the golden rings and land on the runway"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="hud-top" class="panel">
+    <span id="hud-mission">Sortie 1 — Sunrise Mail Run</span>
+    <span id="hud-score">0</span>
+    <span id="hud-rings">6 / 6</span>
+    <span id="hud-time">4:00</span>
+  </div>
+  <div id="hud-left">
+    <div class="panel gauge">ALTITUDE<b id="hud-alt">3 m</b></div>
+    <div class="panel gauge">AIRSPEED<b id="hud-speed">0 km/h</b></div>
+    <div class="panel gauge">HEADING<b id="hud-heading">N 000°</b></div>
+    <div class="panel gauge">THROTTLE <span id="hud-throttle">0%</span><div class="bar"><i id="hud-throttle-bar" style="width:0%"></i></div></div>
+    <div class="panel gauge">FUEL <span id="hud-fuel">100%</span><div class="bar"><i id="hud-fuel-bar" style="width:100%"></i></div></div>
+  </div>
+  <div id="hud-right">
+    <div id="warn-fuel" class="panel warn">⚠ LOW FUEL</div>
+    <div id="warn-stall" class="panel warn">⚠ STALL</div>
+    <div id="warn-terrain" class="panel warn">⚠ TERRAIN</div>
+    <div id="warn-course" class="panel warn">⚠ OFF COURSE</div>
+  </div>
+  <div id="hud-note"></div>
+  <div id="hud-help">↑↓ pitch · ←→ / A D bank · W / Shift throttle up · S / Ctrl throttle down · drag mouse to steer · C cockpit · P pause · R restart · M mute</div>
+</div>
+
+<div id="screen-title" class="screen">
+  <div class="card">
+    <h1>MERIDIAN SKY COURIER</h1>
+    <p class="sub">Golden-hour mail runs across the archipelago.</p>
+    <p id="title-mission" class="big">Sortie 1 — Sunrise Mail Run</p>
+    <p id="title-briefing">Six rings down the coast, then land back on the Meridian runway.</p>
+    <p class="keys">
+      <b>↑ / ↓</b> pitch &nbsp;·&nbsp; <b>← / →</b> or <b>A / D</b> bank &amp; turn<br>
+      <b>W</b> or <b>Shift</b> throttle up &nbsp;·&nbsp; <b>S</b> or <b>Ctrl</b> throttle down<br>
+      <b>Drag mouse</b> fine steering &nbsp;·&nbsp; <b>C</b> cockpit view &nbsp;·&nbsp; <b>P</b> pause &nbsp;·&nbsp; <b>R</b> restart
+    </p>
+    <p>Fly through the gold rings in order. Green rings refuel you. Land on the
+    lit runway to finish the sortie — smooth, slow and level, or the courier walks home.</p>
+    <p id="title-best">First flight — good skies, courier.</p>
+    <button id="btn-start">START FLYING</button>
+  </div>
+</div>
+
+<div id="screen-pause" class="screen hidden">
+  <div class="card">
+    <h2>PAUSED</h2>
+    <p>The courier holds her breath over the islands.</p>
+    <button id="btn-resume">RESUME</button>
+  </div>
+</div>
+
+<div id="screen-crash" class="screen hidden">
+  <div class="card">
+    <h2>CRASHED</h2>
+    <p id="crash-reason">Crashed into terrain.</p>
+    <p id="crash-score" class="big">Score 0</p>
+    <button id="btn-retry">FLY AGAIN (R)</button>
+  </div>
+</div>
+
+<div id="screen-failed" class="screen hidden">
+  <div class="card">
+    <h2>SORTIE FAILED</h2>
+    <p id="failed-reason">Out of time.</p>
+    <p id="failed-score" class="big">Score 0</p>
+    <button id="btn-retry-failed">TRY AGAIN (R)</button>
+  </div>
+</div>
+
+<div id="screen-done" class="screen hidden">
+  <div class="card">
+    <h2>SORTIE COMPLETE</h2>
+    <p id="done-mission" class="big">Sortie 1</p>
+    <p id="done-rings">Rings: +0</p>
+    <p id="done-time">Landing time bonus: +0</p>
+    <p id="done-total" class="big">Total score: 0</p>
+    <button id="btn-next">NEXT SORTIE</button>
+  </div>
+</div>
+
+<div id="screen-tour" class="screen hidden">
+  <div class="card">
+    <h2>TOUR COMPLETE</h2>
+    <p>All three sorties flown, every ring threaded, every landing greased.
+    The archipelago's mail is safe — and the sunset is all yours, courier.</p>
+    <p id="tour-total" class="big">Final score: 0</p>
+    <button id="btn-tour">BACK TO TITLE</button>
+  </div>
+</div>
+
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
